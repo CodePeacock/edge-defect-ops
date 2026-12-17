@@ -56,7 +56,7 @@ Benchmarked on **270 held-out NEU-DET steel surface defect test images** (`imgsz
 
 ### Option A: GPU Stack (Recommended — NVIDIA TensorRT)
 ```bash
-git clone https://github.com/<your-username>/edge-defect-ops.git
+git clone https://github.com/CodePeacock/edge-defect-ops.git
 cd edge-defect-ops
 
 # Launch FastAPI (TensorRT GPU) + RustFS (S3) + MLflow
@@ -130,7 +130,7 @@ curl -s -X POST http://localhost:8000/archive/sync
 
 ---
 
-## Real-World Engineering Challenges Solved
+## Challenges Solved
 
 * **Silent ONNX Runtime CPU Fallback (CUDA 13 vs. 12.8):** `onnxruntime-gpu>=1.27` targets CUDA 13 and silently fell back to CPU (`23.2 ms`) on CUDA 12.8. Pinned `onnxruntime-gpu[cuda,cudnn]>=1.24.4,<1.27`, preloaded CUDA/cuDNN libraries via `ort.preload_dlls()`, and added a fail-loud GPU assertion in `benchmark.py`.
 * **Double TensorRT Context Allocation:** Running `predict()` and `val()` on the same `YOLO` object loaded the `.engine` file twice in VRAM. Refactored `benchmark.py` to explicitly free the inference context (`del model; gc.collect(); torch.cuda.empty_cache()`) before validation.
