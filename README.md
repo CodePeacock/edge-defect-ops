@@ -9,7 +9,7 @@
 
 An end-to-end, containerized **Industrial Computer Vision & Edge MLOps** system for real-time steel surface defect inspection. Built to demonstrate production-grade inference optimization (**7.83× throughput speedup** and **94% P99 tail-latency reduction** on an 8 GB NVIDIA RTX 5060), non-blocking async serving, MLflow experiment tracking, and disk-safe ephemeral edge-to-S3 archival.
 
-> **Demo Video:** *(Add your 90-second Loom / GIF link here)*
+> **Demo Video:** *(TBP)*
 
 ---
 
