@@ -34,7 +34,9 @@ def get_gpu_vram_mb() -> float:
 
 
 def load_test_images(test_img_dir: Path, limit: int = 64) -> list[np.ndarray]:
-    paths = sorted(p for p in test_img_dir.glob("*") if p.suffix.lower() in {".jpg", ".png", ".bmp"})
+    paths = sorted(
+        p for p in test_img_dir.glob("*") if p.suffix.lower() in {".jpg", ".png", ".bmp"}
+    )
     if not paths:
         raise FileNotFoundError(f"No test images found in {test_img_dir}")
     imgs = [cv2.imread(str(p)) for p in paths[:limit]]
@@ -83,7 +85,10 @@ def benchmark_artifact(
     model = YOLO(str(model_path), task="detect")
     baseline_vram = get_gpu_vram_mb()
 
-    batches = [[test_images[(i + k) % len(test_images)] for k in range(batch_size)] for i in range(0, len(test_images), batch_size)]
+    batches = [
+        [test_images[(i + k) % len(test_images)] for k in range(batch_size)]
+        for i in range(0, len(test_images), batch_size)
+    ]
 
     for w in range(warmup):
         _ = model.predict(batches[w % len(batches)], imgsz=imgsz, device=0, verbose=False)
@@ -119,7 +124,9 @@ def benchmark_artifact(
         torch.cuda.empty_cache()
 
     val_model = YOLO(str(model_path), task="detect")
-    val_metrics = val_model.val(data=str(data_yaml), split="test", imgsz=imgsz, batch=batch_size, device=0, verbose=False)
+    val_metrics = val_model.val(
+        data=str(data_yaml), split="test", imgsz=imgsz, batch=batch_size, device=0, verbose=False
+    )
     map50 = float(val_metrics.box.map50)
     recall = float(val_metrics.box.mr)
 
@@ -155,7 +162,10 @@ def save_outputs(df: pd.DataFrame, out_dir: Path) -> None:
     md_lines = [
         f"# EdgeDefect-Ops Benchmark Results ({gpu_name})",
         "",
-        "Measured on held-out NEU-DET steel defect test images (`imgsz=640`, 50 warmup passes, 500 CUDA-synced iterations).",
+        (
+            "Measured on held-out NEU-DET steel defect test images "
+            "(`imgsz=640`, 50 warmup passes, 500 CUDA-synced iterations)."
+        ),
         "",
         df.to_markdown(index=False),
         "",
@@ -224,7 +234,9 @@ def save_outputs(df: pd.DataFrame, out_dir: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--models-dir", type=Path, default=Path("models"))
-    parser.add_argument("--test-images", type=Path, default=Path("data/processed/neu_det/images/test"))
+    parser.add_argument(
+        "--test-images", type=Path, default=Path("data/processed/neu_det/images/test")
+    )
     parser.add_argument("--data", type=Path, default=Path("configs/neu_det.yaml"))
     parser.add_argument("--out-dir", type=Path, default=Path("docs/benchmarks"))
     parser.add_argument("--imgsz", type=int, default=640)

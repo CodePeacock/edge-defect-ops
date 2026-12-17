@@ -23,10 +23,14 @@ def test_ephemeral_archiver_purges_raw_and_enforces_cap(tmp_path):
     dummy_raw = tmp_path / "raw_payload.bin"
     dummy_raw.write_bytes(b"x" * 1024)
     img = np.random.randint(0, 255, (200, 200, 3), dtype=np.uint8)
-    dets = [{"class_id": 0, "class_name": "crazing", "confidence": 0.9, "bbox_xyxy": [10, 10, 80, 80]}]
+    dets = [
+        {"class_id": 0, "class_name": "crazing", "confidence": 0.9, "bbox_xyxy": [10, 10, 80, 80]}
+    ]
 
     for i in range(4):
-        archiver.record_inference(f"f{i}", img, dets, 2.5, raw_temp_path=dummy_raw if i == 0 else None)
+        archiver.record_inference(
+            f"f{i}", img, dets, 2.5, raw_temp_path=dummy_raw if i == 0 else None
+        )
         time.sleep(0.02)
 
     assert not dummy_raw.exists()

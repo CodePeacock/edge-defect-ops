@@ -73,7 +73,7 @@ class EphemeralEdgeArchiver:
         inference_ms: float,
         raw_temp_path: Path | None = None,
     ) -> None:
-        """Delete raw temp payload immediately, buffer annotated defect image, and log JSONL metadata."""
+        """Delete raw temp payload immediately, buffer annotated defect image, and log JSONL."""
         try:
             now = datetime.now(UTC)
             record = {
@@ -139,7 +139,7 @@ class EphemeralEdgeArchiver:
         return removed
 
     def sync_to_cloud(self) -> dict[str, int]:
-        """Upload random sample of buffered defect images + compact daily JSONL metadata to S3/MinIO."""
+        """Upload sampled buffered defect images + compact daily JSONL metadata to S3/MinIO."""
         uploaded_images = 0
         uploaded_meta = 0
         date_prefix = datetime.now(UTC).strftime("%Y-%m-%d")
