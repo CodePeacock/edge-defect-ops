@@ -1,0 +1,51 @@
+services:
+  rustfs:
+    image: rustfs/rustfs:latest
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_ACCESS_KEY: admin
+      RUSTFS_SECRET_KEY: supersecretpassword
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - rustfs_data:/data
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.19.0
+    command: mlflow server --host 0.0.0.0 --port 5000 --backend-store-uri sqlite:///mlflow/mlflow.db --default-artifact-root /mlflow/artifacts
+    ports:
+      - "5000:5000"
+    volumes:
+      - mlflow_data:/mlflow
+
+  inference-api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      INFERENCE_BACKEND: tensorrt
+      MODEL_PATH: models/best_fp16_dyn.engine
+      S3_ENDPOINT_URL: http://rustfs:9000
+      S3_ACCESS_KEY: admin
+      S3_SECRET_KEY: supersecretpassword
+      BUFFER_MAX_MB: 250
+    volumes:
+      - ./models:/app/models:ro
+    depends_on:
+      - rustfs
+      - mlflow
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+volumes:
+  rustfs_data:
+  mlflow_data:

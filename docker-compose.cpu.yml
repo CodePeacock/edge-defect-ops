@@ -1,0 +1,10 @@
+services:
+  inference-api:
+    environment:
+      INFERENCE_BACKEND: onnx
+      MODEL_PATH: models/best.onnx
+      DEVICE: cpu
+    volumes:
+      - ./models:/app/models:ro
+    deploy:
+      resources: !reset {}
