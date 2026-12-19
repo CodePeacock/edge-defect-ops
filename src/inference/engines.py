@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import logging
+import os
+import threading
 import time
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -10,8 +13,9 @@ from typing import Any
 import numpy as np
 import torch
 
+logger = logging.getLogger(__name__)
 
-# Add near the top of src/inference/engines.py (right after `import torch`)
+
 def _preload_ort_cuda() -> None:
     try:
         import onnxruntime as ort
@@ -38,7 +42,13 @@ class BaseDefectEngine(ABC):
 
 class UltralyticsEngine(BaseDefectEngine):
     def __init__(
-        self, backend_name: str, model_path: str, imgsz: int, conf: float, device: str
+        self,
+        backend_name: str,
+        model_path: str,
+        imgsz: int,
+        conf: float,
+        device: str,
+        iou: float = 0.45,
     ) -> None:
         _preload_ort_cuda()
         from ultralytics import YOLO
@@ -49,12 +59,22 @@ class UltralyticsEngine(BaseDefectEngine):
         self.backend_name = backend_name
         self.imgsz = imgsz
         self.conf = conf
+        self.iou = iou
         self.device = device if (device == "cpu" or torch.cuda.is_available()) else "cpu"
+        self._lock = threading.Lock()
         self.model = YOLO(model_path, task="detect")
 
         # Single warmup pass so first API request isn't penalized
         dummy = np.zeros((imgsz, imgsz, 3), dtype=np.uint8)
-        self.model.predict(dummy, imgsz=imgsz, conf=conf, device=self.device, verbose=False)
+        with self._lock:
+            self.model.predict(
+                dummy,
+                imgsz=imgsz,
+                conf=conf,
+                iou=self.iou,
+                device=self.device,
+                verbose=False,
+            )
 
     @staticmethod
     def _extract_detections(result: Any) -> list[dict[str, Any]]:
@@ -75,28 +95,43 @@ class UltralyticsEngine(BaseDefectEngine):
         return detections
 
     def predict(self, image: np.ndarray) -> tuple[list[dict[str, Any]], float]:
-        if self.device != "cpu" and torch.cuda.is_available():
-            torch.cuda.synchronize()
-        t0 = time.perf_counter()
-        results = self.model.predict(
-            image, imgsz=self.imgsz, conf=self.conf, device=self.device, verbose=False
-        )
-        if self.device != "cpu" and torch.cuda.is_available():
-            torch.cuda.synchronize()
-        elapsed_ms = (time.perf_counter() - t0) * 1000.0
-        return self._extract_detections(results[0]), round(elapsed_ms, 2)
+        # Serialize GPU/TensorRT execution context calls across FastAPI worker threads
+        with self._lock:
+            if self.device != "cpu" and torch.cuda.is_available():
+                torch.cuda.synchronize()
+            t0 = time.perf_counter()
+            results = self.model.predict(
+                image,
+                imgsz=self.imgsz,
+                conf=self.conf,
+                iou=self.iou,
+                device=self.device,
+                verbose=False,
+            )
+            if self.device != "cpu" and torch.cuda.is_available():
+                torch.cuda.synchronize()
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            dets = self._extract_detections(results[0])
+        return dets, round(elapsed_ms, 2)
 
     def predict_batch(self, images: list[np.ndarray]) -> tuple[list[list[dict[str, Any]]], float]:
-        if self.device != "cpu" and torch.cuda.is_available():
-            torch.cuda.synchronize()
-        t0 = time.perf_counter()
-        results = self.model.predict(
-            images, imgsz=self.imgsz, conf=self.conf, device=self.device, verbose=False
-        )
-        if self.device != "cpu" and torch.cuda.is_available():
-            torch.cuda.synchronize()
-        elapsed_ms = (time.perf_counter() - t0) * 1000.0
-        return [self._extract_detections(r) for r in results], round(elapsed_ms, 2)
+        with self._lock:
+            if self.device != "cpu" and torch.cuda.is_available():
+                torch.cuda.synchronize()
+            t0 = time.perf_counter()
+            results = self.model.predict(
+                images,
+                imgsz=self.imgsz,
+                conf=self.conf,
+                iou=self.iou,
+                device=self.device,
+                verbose=False,
+            )
+            if self.device != "cpu" and torch.cuda.is_available():
+                torch.cuda.synchronize()
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            all_dets = [self._extract_detections(r) for r in results]
+        return all_dets, round(elapsed_ms, 2)
 
 
 class MockDefectEngine(BaseDefectEngine):
@@ -121,11 +156,29 @@ class MockDefectEngine(BaseDefectEngine):
 
 
 def create_engine(
-    backend: str, model_path: str, imgsz: int, conf: float, device: str
+    backend: str,
+    model_path: str,
+    imgsz: int,
+    conf: float,
+    device: str,
+    iou: float = 0.45,
 ) -> BaseDefectEngine:
     backend_l = backend.lower()
     if backend_l == "mock":
         return MockDefectEngine()
+
+    if not Path(model_path).exists():
+        if os.getenv("ALLOW_MOCK_FALLBACK", "false").lower() == "true":
+            logger.warning(
+                "Model artifact '%s' missing; ALLOW_MOCK_FALLBACK=true -> using MockDefectEngine.",
+                model_path,
+            )
+            return MockDefectEngine()
+        raise FileNotFoundError(
+            f"Model artifact missing: {model_path}. Download 'best.onnx' from GitHub Releases, "
+            "run training/export, or set ALLOW_MOCK_FALLBACK=true for a smoke-test."
+        )
+
     if backend_l in {"pytorch", "onnx", "tensorrt"}:
-        return UltralyticsEngine(backend_l, model_path, imgsz, conf, device)
+        return UltralyticsEngine(backend_l, model_path, imgsz, conf, device, iou=iou)
     raise ValueError(f"Unsupported INFERENCE_BACKEND: {backend}")

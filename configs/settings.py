@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     model_path: str = "models/best.onnx"
     imgsz: int = 640
     conf_threshold: float = 0.25
+    iou_threshold: float = 0.45
     device: str = "0"  # "0" for RTX 5060, "cpu" for CPU fallback
 
     # Ephemeral edge buffer limits

@@ -45,6 +45,7 @@ async def lifespan(app: FastAPI):
         imgsz=settings.imgsz,
         conf=settings.conf_threshold,
         device=settings.device,
+        iou=settings.iou_threshold,
     )
     state.archiver = EphemeralEdgeArchiver(
         buffer_dir=settings.buffer_dir,

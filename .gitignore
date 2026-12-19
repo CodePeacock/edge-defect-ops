@@ -242,3 +242,4 @@ edge_buffer/
 .env.*
 !.env.example
 mlflow.db
+results/

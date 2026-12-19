@@ -125,7 +125,13 @@ def benchmark_artifact(
 
     val_model = YOLO(str(model_path), task="detect")
     val_metrics = val_model.val(
-        data=str(data_yaml), split="test", imgsz=imgsz, batch=batch_size, device=0, verbose=False
+        data=str(data_yaml),
+        split="test",
+        imgsz=imgsz,
+        batch=batch_size,
+        rect=False,
+        device=0,
+        verbose=False,
     )
     map50 = float(val_metrics.box.map50)
     recall = float(val_metrics.box.mr)

@@ -4,15 +4,23 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import time
 from pathlib import Path
+from typing import Any
 
 import httpx
 import numpy as np
 
 
 async def run_load_test(
-    url: str, image_dir: Path, total_requests: int, concurrency: int, batch_size: int
+    url: str,
+    image_dir: Path,
+    total_requests: int,
+    concurrency: int,
+    batch_size: int,
+    save_results: Path | None = None,
+    max_images: int = 100,
 ) -> None:
     img_paths = sorted(
         p for p in image_dir.rglob("*") if p.suffix.lower() in {".jpg", ".png", ".bmp"}
@@ -20,9 +28,11 @@ async def run_load_test(
     if not img_paths:
         raise FileNotFoundError(f"No images found in {image_dir}")
 
-    payloads = [(p.name, p.read_bytes()) for p in img_paths[:100]]
+    selected_paths = img_paths[:max_images] if max_images > 0 else img_paths
+    payloads = [(p, p.name, p.read_bytes()) for p in selected_paths]
     sem = asyncio.Semaphore(concurrency)
     latencies_ms: list[float] = []
+    saved_records: list[dict[str, Any]] = []
     total_bytes = 0
     failed = 0
 
@@ -36,18 +46,47 @@ async def run_load_test(
             t0 = time.perf_counter()
             try:
                 if batch_size == 1:
-                    name, data = payloads[idx % len(payloads)]
+                    path, name, data = payloads[idx % len(payloads)]
                     total_bytes += len(data)
                     resp = await client.post(endpoint, files={"file": (name, data, "image/jpeg")})
+                    resp.raise_for_status()
+                    latencies_ms.append((time.perf_counter() - t0) * 1000.0)
+                    if save_results is not None:
+                        body = resp.json()
+                        saved_records.append(
+                            {
+                                "image_path": str(path.resolve()),
+                                "filename": name,
+                                "frame_id": body.get("frame_id", ""),
+                                "backend": body.get("backend", ""),
+                                "inference_ms": body.get("inference_ms", 0.0),
+                                "detections": body.get("detections", []),
+                            }
+                        )
                 else:
+                    batch_items = [
+                        payloads[(idx * batch_size + k) % len(payloads)] for k in range(batch_size)
+                    ]
                     files = []
-                    for k in range(batch_size):
-                        name, data = payloads[(idx * batch_size + k) % len(payloads)]
+                    for _, name, data in batch_items:
                         total_bytes += len(data)
                         files.append(("files", (name, data, "image/jpeg")))
                     resp = await client.post(endpoint, files=files)
-                resp.raise_for_status()
-                latencies_ms.append((time.perf_counter() - t0) * 1000.0)
+                    resp.raise_for_status()
+                    latencies_ms.append((time.perf_counter() - t0) * 1000.0)
+                    if save_results is not None:
+                        body = resp.json()
+                        for (path, name, _), item in zip(batch_items, body.get("results", [])):
+                            saved_records.append(
+                                {
+                                    "image_path": str(path.resolve()),
+                                    "filename": name,
+                                    "frame_id": item.get("frame_id", ""),
+                                    "backend": item.get("backend", body.get("backend", "")),
+                                    "inference_ms": item.get("inference_ms", 0.0),
+                                    "detections": item.get("detections", []),
+                                }
+                            )
             except Exception:
                 failed += 1
 
@@ -71,6 +110,17 @@ async def run_load_test(
         f"p99={np.percentile(arr, 99):.2f} ms"
     )
 
+    # Persist predictions AFTER load test so disk I/O never skews throughput
+    if save_results is not None and saved_records:
+        unique_by_path: dict[str, dict[str, Any]] = {}
+        for rec in saved_records:
+            unique_by_path[rec["image_path"]] = rec
+        save_results.parent.mkdir(parents=True, exist_ok=True)
+        with save_results.open("w", encoding="utf-8") as fh:
+            for rec in sorted(unique_by_path.values(), key=lambda r: r["filename"]):
+                fh.write(json.dumps(rec) + "\n")
+        print(f"Saved {len(unique_by_path)} unique image predictions -> {save_results}")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -81,8 +131,23 @@ if __name__ == "__main__":
     parser.add_argument("--requests", type=int, default=120)
     parser.add_argument("--concurrency", type=int, default=8)
     parser.add_argument("--batch-size", type=int, default=1)
+    parser.add_argument("--max-images", type=int, default=100, help="0 = load all images.")
+    parser.add_argument(
+        "--save-results",
+        type=Path,
+        default=None,
+        help="Optional JSONL path to save post-inference detections for GUI comparison.",
+    )
     args = parser.parse_args()
 
     asyncio.run(
-        run_load_test(args.url, args.image_dir, args.requests, args.concurrency, args.batch_size)
+        run_load_test(
+            args.url,
+            args.image_dir,
+            args.requests,
+            args.concurrency,
+            args.batch_size,
+            args.save_results,
+            args.max_images,
+        )
     )
