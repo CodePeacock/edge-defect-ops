@@ -12,6 +12,8 @@ from pathlib import Path
 import cv2
 import yaml
 
+from src.utils.smart_logger import append_table_section
+
 CLASS_NAMES = [
     "crazing",
     "inclusion",
@@ -217,6 +219,30 @@ def prepare_dataset(
     )
     print(f"Dataset YAML written to: {yaml_path}")
     print(f"Sanity-check images saved to: {debug_dir}")
+
+    split_rows = []
+    for cls_name in CLASS_NAMES:
+        tr = sum(1 for r in splits["train"] if r["primary_class"] == cls_name)
+        va = sum(1 for r in splits["val"] if r["primary_class"] == cls_name)
+        te = sum(1 for r in splits["test"] if r["primary_class"] == cls_name)
+        split_rows.append(
+            {"Class": cls_name, "Train": tr, "Val": va, "Test": te, "Total": tr + va + te}
+        )
+    split_rows.append(
+        {
+            "Class": "ALL",
+            "Train": len(splits["train"]),
+            "Val": len(splits["val"]),
+            "Test": len(splits["test"]),
+            "Total": len(records),
+        }
+    )
+    append_table_section(
+        "Phase 1: Dataset Preparation (NEU-DET Stratified Split)",
+        split_rows,
+        subtitle=f"Seed={seed} | Output={processed_dir}",
+        csv_name="dataset_splits.csv",
+    )
 
 
 if __name__ == "__main__":

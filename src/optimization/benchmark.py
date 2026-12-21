@@ -15,6 +15,8 @@ import pandas as pd
 import torch
 from ultralytics import YOLO
 
+from src.utils.smart_logger import append_table_section
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
@@ -235,6 +237,13 @@ def save_outputs(df: pd.DataFrame, out_dir: Path) -> None:
     print(f"\nSaved Markdown table -> {md_path}")
     print(f"Saved comparison chart -> {chart_path}")
     print("\n" + df.to_markdown(index=False))
+
+    append_table_section(
+        f"Phase 4: Export & Hardware Benchmarks ({gpu_name})",
+        df.to_dict(orient="records"),
+        subtitle="Measured on held-out NEU-DET test set (imgsz=640, rect=False, CUDA-synced).",
+        csv_name="benchmark_summary.csv",
+    )
 
 
 def main() -> None:
